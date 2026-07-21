@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/chat_message.dart';
 import '../models/message_item.dart';
+import '../services/openim_service.dart';
 
 class ChatPage extends StatefulWidget {
   final MessageItem contact;
@@ -16,11 +17,128 @@ class _ChatPageState extends State<ChatPage> {
   final ScrollController _scrollController = ScrollController();
   final Color _myBubbleColor = const Color(0xFF7B61FF);
 
+  late List<ChatMessage> _messages;
+
+  @override
+  void initState() {
+    super.initState();
+    _messages = [];
+    _loadMessages();
+    _registerIMListener();
+  }
+
+  /// 加载消息：优先从 OpenIM 拉取，失败则回退到本地 mock
+  Future<void> _loadMessages() async {
+    // 优先尝试 OpenIM 加载
+    final convID = widget.contact.conversationID;
+    if (convID != null && OpenIMService().isConnected) {
+      try {
+        final imMessages = await OpenIMService().getHistoryMessages(
+          conversationID: convID,
+          count: 50,
+        );
+        if (imMessages.isNotEmpty) {
+          setState(() {
+            _messages = imMessages.map((m) => _toChatMessage(m)).toList();
+          });
+          _scrollToBottom();
+          return;
+        }
+      } catch (_) {
+        // OpenIM 加载失败，回退 mock
+      }
+    }
+
+    // 回退：本地 mock 数据
+    setState(() {
+      _messages = List.from(
+        chatMessagesByContact[widget.contact.id] ?? sampleChatMessages,
+      );
+    });
+  }
+
+  /// 将 OpenIM Message 转为 ChatMessage
+  ChatMessage _toChatMessage(dynamic msg) {
+    final isMe = msg.sendID == OpenIMService().currentUserID;
+    final sendTime = DateTime.fromMillisecondsSinceEpoch(
+      msg.sendTime ?? DateTime.now().millisecondsSinceEpoch,
+    );
+    return ChatMessage(
+      id: msg.clientMsgID ?? '',
+      text: msg.content ?? '',
+      isMe: isMe,
+      time: sendTime,
+    );
+  }
+
+  /// 注册 IM 消息监听
+  void _registerIMListener() {
+    OpenIMService().onRecvNewMessage = (msg) {
+      // 只处理当前联系人的消息（通过 sendID 匹配）
+      final contactID = widget.contact.id;
+      if (msg.sendID == contactID || msg.recvID == contactID) {
+        setState(() {
+          _messages.add(_toChatMessage(msg));
+        });
+        _scrollToBottom();
+      }
+    };
+  }
+
   @override
   void dispose() {
+    // 取消当前会话的消息监听
+    OpenIMService().onRecvNewMessage = null;
     _msgController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _sendMessage() {
+    final text = _msgController.text.trim();
+    if (text.isEmpty) return;
+
+    final convID = widget.contact.conversationID;
+    final now = DateTime.now();
+    final localId = 'msg_${now.millisecondsSinceEpoch}';
+
+    // 先本地展示
+    setState(() {
+      _messages.add(
+        ChatMessage(id: localId, text: text, isMe: true, time: now),
+      );
+    });
+    _msgController.clear();
+    _scrollToBottom();
+
+    // 通过 OpenIM 发送
+    if (convID != null && OpenIMService().isConnected) {
+      OpenIMService()
+          .sendTextMessage(
+            conversationID: convID,
+            text: text,
+            recvUserID: widget.contact.id,
+          )
+          .then((_) {
+            // 发送成功
+          })
+          .catchError((_) {
+            // 发送失败可在这里做标记（后续可扩展）
+            return null;
+          });
+    }
+  }
+
+  void _scrollToBottom() {
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   @override
@@ -40,7 +158,11 @@ class _ChatPageState extends State<ChatPage> {
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
       leading: IconButton(
-        icon: const Icon(Icons.arrow_back_ios_rounded, color: Color(0xFF333333), size: 20),
+        icon: const Icon(
+          Icons.arrow_back_ios_rounded,
+          color: Color(0xFF333333),
+          size: 20,
+        ),
         onPressed: () => Navigator.pop(context),
       ),
       title: Row(
@@ -54,7 +176,10 @@ class _ChatPageState extends State<ChatPage> {
               shape: BoxShape.circle,
             ),
             child: Center(
-              child: Text(widget.contact.avatar, style: const TextStyle(fontSize: 20)),
+              child: Text(
+                widget.contact.avatar,
+                style: const TextStyle(fontSize: 20),
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -72,11 +197,19 @@ class _ChatPageState extends State<ChatPage> {
       elevation: 0.5,
       actions: [
         IconButton(
-          icon: const Icon(Icons.call_outlined, color: Color(0xFF666666), size: 22),
+          icon: const Icon(
+            Icons.call_outlined,
+            color: Color(0xFF666666),
+            size: 22,
+          ),
           onPressed: () {},
         ),
         IconButton(
-          icon: const Icon(Icons.more_horiz_rounded, color: Color(0xFF666666), size: 24),
+          icon: const Icon(
+            Icons.more_horiz_rounded,
+            color: Color(0xFF666666),
+            size: 24,
+          ),
           onPressed: () {},
         ),
       ],
@@ -87,9 +220,9 @@ class _ChatPageState extends State<ChatPage> {
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      itemCount: sampleChatMessages.length,
+      itemCount: _messages.length,
       itemBuilder: (context, index) {
-        final msg = sampleChatMessages[index];
+        final msg = _messages[index];
         final showTimeDivider = _shouldShowTimeDivider(index);
         return Column(
           children: [
@@ -103,8 +236,8 @@ class _ChatPageState extends State<ChatPage> {
 
   bool _shouldShowTimeDivider(int index) {
     if (index == 0) return true;
-    final prev = sampleChatMessages[index - 1];
-    final curr = sampleChatMessages[index];
+    final prev = _messages[index - 1];
+    final curr = _messages[index];
     return curr.time.difference(prev.time).inHours >= 1;
   }
 
@@ -126,7 +259,9 @@ class _ChatPageState extends State<ChatPage> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
-        mainAxisAlignment: msg.isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: msg.isMe
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: msg.isMe ? _buildMyBubble(msg) : _buildOtherBubble(msg),
       ),
@@ -145,7 +280,14 @@ class _ChatPageState extends State<ChatPage> {
           borderRadius: BorderRadius.circular(6),
         ),
         child: const Center(
-          child: Text('AI', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFF5C6BC0))),
+          child: Text(
+            'AI',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF5C6BC0),
+            ),
+          ),
         ),
       ),
       // Message bubble
@@ -164,7 +306,11 @@ class _ChatPageState extends State<ChatPage> {
           ),
           child: Text(
             msg.text,
-            style: const TextStyle(fontSize: 15, color: Color(0xFF333333), height: 1.4),
+            style: const TextStyle(
+              fontSize: 15,
+              color: Color(0xFF333333),
+              height: 1.4,
+            ),
           ),
         ),
       ),
@@ -190,7 +336,11 @@ class _ChatPageState extends State<ChatPage> {
           ),
           child: Text(
             msg.text,
-            style: const TextStyle(fontSize: 15, color: Colors.white, height: 1.4),
+            style: const TextStyle(
+              fontSize: 15,
+              color: Colors.white,
+              height: 1.4,
+            ),
           ),
         ),
       ),
@@ -254,9 +404,17 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               Text(
                 'EN',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF7B61FF)),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF7B61FF),
+                ),
               ),
-              Icon(Icons.swap_horiz_rounded, size: 14, color: Color(0xFF7B61FF)),
+              Icon(
+                Icons.swap_horiz_rounded,
+                size: 14,
+                color: Color(0xFF7B61FF),
+              ),
               Text(
                 '翻译...',
                 style: TextStyle(fontSize: 12, color: Color(0xFF7B61FF)),
@@ -265,7 +423,11 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
         const Spacer(),
-        const Icon(Icons.keyboard_arrow_up_rounded, color: Color(0xFFCCCCCC), size: 20),
+        const Icon(
+          Icons.keyboard_arrow_up_rounded,
+          color: Color(0xFFCCCCCC),
+          size: 20,
+        ),
       ],
     );
   }
@@ -316,9 +478,11 @@ class _ChatPageState extends State<ChatPage> {
         SizedBox(
           height: 38,
           child: ElevatedButton(
-            onPressed: _msgController.text.isEmpty ? null : () {},
+            onPressed: _msgController.text.trim().isEmpty
+                ? null
+                : () => _sendMessage(),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFBBBBBB),
+              backgroundColor: const Color(0xFF7B61FF),
               foregroundColor: Colors.white,
               disabledBackgroundColor: const Color(0xFFBBBBBB),
               elevation: 0,

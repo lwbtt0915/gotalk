@@ -4,26 +4,37 @@ import '../models/user_info.dart';
 
 class AuthService {
   static const _keyToken = 'auth_token';
+  static const _keyImToken = 'im_token';
   static const _keyUserInfo = 'user_info';
 
   static final AuthService _instance = AuthService._();
   factory AuthService() => _instance;
   AuthService._();
 
-  /// 缓存登录信息
+  /// 缓存登录信息（包含 IM token）
   Future<void> saveLogin({
     required String authToken,
     required UserInfo userInfo,
+    String? imToken,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyToken, authToken);
     await prefs.setString(_keyUserInfo, jsonEncode(userInfo.toJson()));
+    if (imToken != null && imToken.isNotEmpty) {
+      await prefs.setString(_keyImToken, imToken);
+    }
   }
 
   /// 获取缓存的 authToken
   Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_keyToken);
+  }
+
+  /// 获取缓存的 IM Token（OpenIM 登录用）
+  Future<String?> getImToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyImToken);
   }
 
   /// 获取缓存的用户信息
@@ -48,6 +59,7 @@ class AuthService {
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyToken);
+    await prefs.remove(_keyImToken);
     await prefs.remove(_keyUserInfo);
   }
 }

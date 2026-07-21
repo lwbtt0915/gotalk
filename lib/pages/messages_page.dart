@@ -1,9 +1,157 @@
 import 'package:flutter/material.dart';
 import '../models/message_item.dart';
+import '../services/openim_service.dart';
 import 'chat_page.dart';
+import 'search_page.dart';
 
-class MessagesPage extends StatelessWidget {
+class MessagesPage extends StatefulWidget {
   const MessagesPage({super.key});
+
+  @override
+  State<MessagesPage> createState() => _MessagesPageState();
+}
+
+class _MessagesPageState extends State<MessagesPage> {
+  List<MessageItem> _conversations = [];
+  final GlobalKey _addButtonKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadConversations();
+    _registerListener();
+  }
+
+  Future<void> _loadConversations() async {
+    // 优先从 OpenIM 加载会话列表
+    if (OpenIMService().isConnected) {
+      try {
+        final imConvs = await OpenIMService().getAllConversations();
+        if (imConvs.isNotEmpty) {
+          setState(() {
+            _conversations = imConvs.map((c) => _toMessageItem(c)).toList();
+          });
+          return;
+        }
+      } catch (_) {
+        // 加载失败回退 mock
+      }
+    }
+
+    // 回退到本地 Mock 数据
+    setState(() {
+      _conversations = List.from(sampleMessages);
+    });
+  }
+
+  /// 将 OpenIM ConversationInfo 转为 MessageItem
+  MessageItem _toMessageItem(dynamic conv) {
+    final showName = conv.showName?.toString() ?? '';
+    final faceURL = conv.faceURL?.toString() ?? '';
+    final latestMsg = conv.latestMsg?.content?.toString() ?? '';
+    final unread = conv.unreadCount as int? ?? 0;
+    final convID = conv.conversationID?.toString() ?? '';
+
+    // 格式化时间
+    final latestSendTime = conv.latestMsg?.sendTime as int? ?? 0;
+    final timeStr = _formatTime(latestSendTime);
+
+    return MessageItem(
+      id: convID,
+      name: showName.isNotEmpty ? showName : 'Unknown',
+      avatar: faceURL.isNotEmpty ? faceURL : '👤',
+      avatarUrl: faceURL.isNotEmpty ? faceURL : null,
+      preview: latestMsg,
+      time: timeStr,
+      unreadCount: unread,
+      conversationID: convID,
+    );
+  }
+
+  String _formatTime(int timestamp) {
+    if (timestamp == 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(timestamp);
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inHours < 1) return '${diff.inMinutes}分钟前';
+    if (diff.inDays < 1) {
+      return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    }
+    if (diff.inDays == 1) return '昨天';
+    if (diff.inDays < 7) {
+      final weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+      return '星期${weekdays[dt.weekday - 1]}';
+    }
+    return '${dt.month}/${dt.day}';
+  }
+
+  void _registerListener() {
+    // 监听会话列表变更
+    OpenIMService().onConversationChanged = (list) {
+      if (list.isNotEmpty) {
+        setState(() {
+          _conversations = list.map((c) => _toMessageItem(c)).toList();
+        });
+      }
+    };
+    // 监听新会话
+    OpenIMService().onNewConversation = (list) {
+      _loadConversations(); // 简单重新加载
+    };
+  }
+
+  @override
+  void dispose() {
+    OpenIMService().onConversationChanged = null;
+    OpenIMService().onNewConversation = null;
+    super.dispose();
+  }
+
+  void _showAddMenu() {
+    final RenderBox? button =
+        _addButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    if (button == null) return;
+
+    final Offset offset = button.localToGlobal(Offset.zero);
+    final double left = offset.dx;
+    final double top = offset.dy + button.size.height + 4;
+
+    showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(left, top, left + 170, top),
+      color: const Color(0xFF4A4A4A),
+      elevation: 8,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      items: [
+        _buildMenuItem(Icons.chat_bubble_outline_rounded, '发起群聊'),
+        _buildMenuItem(Icons.person_add_alt_1_rounded, '添加朋友'),
+        _buildMenuItem(Icons.qr_code_scanner_rounded, '扫一扫'),
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _buildMenuItem(IconData icon, String title) {
+    return PopupMenuItem<String>(
+      value: title,
+      height: 44,
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: Colors.white),
+          const SizedBox(width: 14),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              color: Colors.white,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +177,29 @@ class MessagesPage extends StatelessWidget {
       elevation: 0.5,
       actions: [
         Container(
+          margin: const EdgeInsets.only(right: 6),
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: const Color(0xFF7B61FF).withAlpha(26),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: IconButton(
+            padding: EdgeInsets.zero,
+            icon: const Icon(
+              Icons.search_rounded,
+              color: Color(0xFF7B61FF),
+              size: 20,
+            ),
+            onPressed: () {
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SearchPage()));
+            },
+          ),
+        ),
+        Container(
+          key: _addButtonKey,
           margin: const EdgeInsets.only(right: 12),
           width: 30,
           height: 30,
@@ -38,8 +209,12 @@ class MessagesPage extends StatelessWidget {
           ),
           child: IconButton(
             padding: EdgeInsets.zero,
-            icon: const Icon(Icons.add_rounded, color: Color(0xFF7B61FF), size: 20),
-            onPressed: () {},
+            icon: const Icon(
+              Icons.add_rounded,
+              color: Color(0xFF7B61FF),
+              size: 20,
+            ),
+            onPressed: () => _showAddMenu(),
           ),
         ),
       ],
@@ -49,7 +224,7 @@ class MessagesPage extends StatelessWidget {
   Widget _buildMessageList() {
     return ListView.separated(
       padding: const EdgeInsets.only(top: 4, bottom: 16),
-      itemCount: sampleMessages.length,
+      itemCount: _conversations.length,
       separatorBuilder: (_, __) => const Divider(
         height: 0,
         indent: 72,
@@ -57,7 +232,7 @@ class MessagesPage extends StatelessWidget {
         color: Color(0xFFF0F0F0),
       ),
       itemBuilder: (context, index) {
-        return _buildChatRow(context, sampleMessages[index]);
+        return _buildChatRow(context, _conversations[index]);
       },
     );
   }
@@ -67,11 +242,9 @@ class MessagesPage extends StatelessWidget {
       color: Colors.white,
       child: InkWell(
         onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => ChatPage(contact: item),
-            ),
-          );
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => ChatPage(contact: item)));
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -126,7 +299,11 @@ class MessagesPage extends StatelessWidget {
                     color: item.iconColor,
                   ),
                 )
-              : Icon(Icons.notifications_outlined, color: item.iconColor, size: 24),
+              : Icon(
+                  Icons.notifications_outlined,
+                  color: item.iconColor,
+                  size: 24,
+                ),
         ),
       );
     }
@@ -159,8 +336,9 @@ class MessagesPage extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 15,
-                  fontWeight:
-                      item.hasRedDot || item.unreadCount > 0 ? FontWeight.w600 : FontWeight.w500,
+                  fontWeight: item.hasRedDot || item.unreadCount > 0
+                      ? FontWeight.w600
+                      : FontWeight.w500,
                   color: const Color(0xFF333333),
                 ),
               ),
@@ -180,8 +358,9 @@ class MessagesPage extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 13,
-            color:
-                item.hasRedDot || item.unreadCount > 0 ? const Color(0xFF666666) : const Color(0xFF999999),
+            color: item.hasRedDot || item.unreadCount > 0
+                ? const Color(0xFF666666)
+                : const Color(0xFF999999),
             height: 1.3,
           ),
         ),

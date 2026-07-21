@@ -22,6 +22,60 @@ class ContactItem {
     this.isOnline = false,
     required this.firstLetter,
   });
+
+  factory ContactItem.fromJson(Map<String, dynamic> json) {
+    return ContactItem(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      avatar: json['avatar']?.toString() ?? '',
+      avatarUrl: json['avatarUrl']?.toString(),
+      remark: json['remark']?.toString(),
+      tag: json['tag']?.toString(),
+      phone: json['phone']?.toString(),
+      isOnline: json['isOnline'] as bool? ?? false,
+      firstLetter: json['firstLetter']?.toString() ?? '#',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'avatar': avatar,
+    'avatarUrl': avatarUrl,
+    'remark': remark,
+    'tag': tag,
+    'phone': phone,
+    'isOnline': isOnline,
+    'firstLetter': firstLetter,
+  };
+}
+
+/// 通讯录列表响应
+class ContactListResponse {
+  final List<ContactItem> list;
+  final int total;
+  final int page;
+  final int pageSize;
+
+  const ContactListResponse({
+    required this.list,
+    required this.total,
+    required this.page,
+    required this.pageSize,
+  });
+
+  factory ContactListResponse.fromJson(Map<String, dynamic> json) {
+    final data = json['data'] as Map<String, dynamic>? ?? {};
+    final rawList = data['list'] as List<dynamic>? ?? [];
+    return ContactListResponse(
+      list: rawList
+          .map((e) => ContactItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      total: data['total'] as int? ?? 0,
+      page: data['page'] as int? ?? 1,
+      pageSize: data['pageSize'] as int? ?? 50,
+    );
+  }
 }
 
 /// 功能入口（新的朋友、群聊等）
@@ -44,14 +98,6 @@ const List<ContactSection> topSections = [
   ContactSection(icon: '👤', title: '新的朋友', iconBgColor: Color(0xFFFFB74D)),
   ContactSection(icon: '💬', title: '仅聊天的朋友', iconBgColor: Color(0xFF81C784)),
   ContactSection(icon: '👥', title: '群聊', iconBgColor: Color(0xFF4FC3F7)),
-  ContactSection(icon: '🏷️', title: '标签', iconBgColor: Color(0xFF7B61FF)),
-  ContactSection(icon: '📢', title: '公众号', iconBgColor: Color(0xFFE57373)),
-  ContactSection(icon: '🔔', title: '服务号', iconBgColor: Color(0xFF4DD0C8)),
-];
-
-const List<ContactSection> enterpriseSections = [
-  ContactSection(icon: '🏢', title: '企业微信联系人', iconBgColor: Color(0xFF5C6BC0)),
-  ContactSection(icon: '📬', title: '企业微信通知', iconBgColor: Color(0xFF5C6BC0)),
 ];
 
 // ========== 示例联系人（按首字母分组） ==========

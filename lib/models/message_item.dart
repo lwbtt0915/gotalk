@@ -15,6 +15,10 @@ class MessageItem {
   final Color? iconColor;
   final String? systemIcon;
 
+  /// OpenIM 会话 ID，格式: `si_xxx`（单聊）或 `sg_xxx`（群聊）
+  /// 为 null 时表示非 IM 会话（如系统消息）
+  final String? conversationID;
+
   const MessageItem({
     required this.id,
     required this.name,
@@ -27,6 +31,7 @@ class MessageItem {
     this.type = MessageType.user,
     this.iconColor,
     this.systemIcon,
+    this.conversationID,
   });
 }
 

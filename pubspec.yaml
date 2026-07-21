@@ -12,6 +12,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   http: ^1.6.0
   shared_preferences: ^2.5.5
+  flutter_openim_sdk: ^3.8.3
+  path_provider: ^2.1.0
 
 dev_dependencies:
   flutter_test:

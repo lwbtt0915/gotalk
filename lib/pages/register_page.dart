@@ -3,6 +3,7 @@ import '../main.dart';
 import '../models/user_info.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
+import '../services/openim_service.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -69,16 +70,16 @@ class _RegisterPageState extends State<RegisterPage> {
     // 开始请求
     setState(() => _isLoading = true);
 
+    String? imToken;
+    UserInfo userInfo;
+
     try {
       final result = await ApiService().login(account: acc, password: pwd);
-
-      await AuthService().saveLogin(
-        authToken: result.authToken,
-        userInfo: result.userInfo,
-      );
+      userInfo = result.userInfo;
+      imToken = result.imToken;
     } catch (_) {
       // 接口不可用时，使用模拟数据默认登录成功
-      final mockUser = UserInfo(
+      userInfo = UserInfo(
         id: 'mock_${DateTime.now().millisecondsSinceEpoch}',
         nickname: acc,
         phone: _inputType == 0 ? acc : null,
@@ -87,9 +88,23 @@ class _RegisterPageState extends State<RegisterPage> {
         level: 1,
         createdAt: DateTime.now(),
       );
-      final mockToken = 'mock_token_${DateTime.now().millisecondsSinceEpoch}';
+      imToken = 'mock_im_token_${DateTime.now().millisecondsSinceEpoch}';
+    }
 
-      await AuthService().saveLogin(authToken: mockToken, userInfo: mockUser);
+    // 缓存登录凭证
+    await AuthService().saveLogin(
+      authToken: 'mock_token_${DateTime.now().millisecondsSinceEpoch}',
+      userInfo: userInfo,
+      imToken: imToken,
+    );
+
+    // 登录 OpenIM
+    if (OpenIMService().isInitialized && imToken != null) {
+      try {
+        await OpenIMService().login(userID: userInfo.id, token: imToken);
+      } catch (_) {
+        // OpenIM 登录失败不阻塞主流程
+      }
     }
 
     if (!mounted) return;
