@@ -64,8 +64,8 @@ class _SplashShellState extends State<SplashShell> {
     // TODO: 替换为正式服务器地址
     final imSuccess = await OpenIMService().initSDK(
       platformID: 2, // 1=iOS, 2=Android
-      apiAddr: 'http://your-openim-server:10002',
-      wsAddr: 'ws://your-openim-server:10001',
+      apiAddr: 'http://38.76.161.178:10002',
+      wsAddr: 'ws://38.76.161.178:10001',
       dataDir: dataDir,
       logLevel: 6,
     );
